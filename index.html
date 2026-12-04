@@ -303,6 +303,9 @@ const DEFAULTS = {
   check: null, meterLog: []
 };
 let S = load(LS, DEFAULTS);
+// "Checking…" is not saved any more (mem.checking). A check that was running when the app closed used to be saved as
+// { loading: true } and kept the button disabled for good: clear it on open.
+if (S.check && S.check.loading) S.check = null;
 let R = load(LSR, {});              // research per place key
 let V = load(LSV, null);            // visa table cache
 let RATES = null;                   // {at, rates} per INR
@@ -1486,7 +1489,8 @@ async function checkPlan() {
     return;
   }
   if (!S.trip.stops.length) return set((s) => { s.banner = 'Add a place first.'; });
-  S.check = { loading: true }; render(); toast('Asking Claude to check your plan… about a minute.');
+  if (mem.checking) return;
+  mem.checking = true; render(); toast('Asking Claude to check your plan… about a minute.');
   try {
     const j = await backendCall({ action: 'verify', plan: planSummary() });
     S.check = Object.assign({ at: Date.now(), sig: planSig() }, j.result);
@@ -1494,6 +1498,8 @@ async function checkPlan() {
     S.meterLog = (S.meterLog || []).concat([{ at: Date.now(), usd: j.result.usd || 0 }]).slice(-200);
   } catch (e) {
     S.check = { error: e.message || String(e) };
+  } finally {
+    mem.checking = false;
   }
   save(); render();
 }
@@ -1787,7 +1793,7 @@ function checkCard() {
   const card = h('section', { class: 'card' }, h('div', { class: 'row between' }, h('h2', {}, 'Check my plan with Claude'), chip('Optional · paid', 'plain')),
     h('div', { class: 'sm mu' }, 'Everything else is free. When you are happy with the plan, Claude checks it against current sources: visas, trains and flights, closures, fares.'));
   if (!setUp) { card.append(h('button', { type: 'button', class: 'btn2', onclick: () => set((s) => { s.back = 'cost'; s.tab = 'settings'; }) }, 'Set it up in Settings')); return card; }
-  card.append(meterBox(), h('button', { type: 'button', class: 'btn', disabled: ck && ck.loading ? true : null, onclick: checkPlan }, ck && ck.loading ? 'Checking… about a minute' : 'Check my plan'));
+  card.append(meterBox(), h('button', { type: 'button', class: 'btn', disabled: mem.checking ? true : null, onclick: checkPlan }, mem.checking ? 'Checking… about a minute' : 'Check my plan'));
   if (ck && ck.error) card.append(h('div', { class: 'warnbox sm' }, ck.error));
   if (ck && ck.data && ck.sig && ck.sig !== planSig()) card.append(h('div', { class: 'warnbox sm' }, 'Your plan has changed since this check. Check again for the new version.'));
   if (ck && ck.data) {
